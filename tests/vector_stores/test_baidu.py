@@ -85,21 +85,33 @@ def test_insert(mochow_instance, mock_mochow_client):
 
     mochow_instance.insert(vectors=vectors, payloads=payloads, ids=ids)
 
-    # Verify table.upsert was called with correct data
-    assert mochow_instance._table.upsert.call_count == 2
-    calls = mochow_instance._table.upsert.call_args_list
+    # All vectors are sent in a single batched upsert call
+    mochow_instance._table.upsert.assert_called_once()
+    rows = mochow_instance._table.upsert.call_args[1]["rows"]
+    assert len(rows) == 2
 
-    # Check first call
-    first_row = calls[0][1]["rows"][0]
-    assert first_row._data["id"] == "id1"
-    assert first_row._data["vector"] == [0.1, 0.2, 0.3]
-    assert first_row._data["metadata"] == {"name": "vector1"}
+    # Check first row
+    assert rows[0]._data["id"] == "id1"
+    assert rows[0]._data["vector"] == [0.1, 0.2, 0.3]
+    assert rows[0]._data["metadata"] == {"name": "vector1"}
 
-    # Check second call
-    second_row = calls[1][1]["rows"][0]
-    assert second_row._data["id"] == "id2"
-    assert second_row._data["vector"] == [0.4, 0.5, 0.6]
-    assert second_row._data["metadata"] == {"name": "vector2"}
+    # Check second row
+    assert rows[1]._data["id"] == "id2"
+    assert rows[1]._data["vector"] == [0.4, 0.5, 0.6]
+    assert rows[1]._data["metadata"] == {"name": "vector2"}
+
+
+def test_insert_batches_into_single_upsert(mochow_instance, mock_mochow_client):
+    """insert() issues one upsert regardless of how many vectors are passed."""
+    vectors = [[0.1, 0.2, 0.3], [0.4, 0.5, 0.6], [0.7, 0.8, 0.9]]
+    payloads = [{"name": "vector1"}, {"name": "vector2"}, {"name": "vector3"}]
+    ids = ["id1", "id2", "id3"]
+
+    mochow_instance.insert(vectors=vectors, payloads=payloads, ids=ids)
+
+    mochow_instance._table.upsert.assert_called_once()
+    rows = mochow_instance._table.upsert.call_args[1]["rows"]
+    assert [row._data["id"] for row in rows] == ["id1", "id2", "id3"]
 
 
 def test_search(mochow_instance, mock_mochow_client):

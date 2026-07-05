@@ -184,10 +184,10 @@ class BaiduDB(VectorStoreBase):
             payloads (List[Dict], optional): List of payloads corresponding to vectors.
             ids (List[str], optional): List of IDs corresponding to vectors.
         """
-        # Prepare data for insertion
-        for idx, vector, metadata in zip(ids, vectors, payloads):
-            row = Row(id=idx, vector=vector, metadata=metadata)
-            self._table.upsert(rows=[row])
+        # Batch upsert all rows in a single request instead of one round-trip per
+        # vector; the memory-write hot path inserts several rows at once.
+        rows = [Row(id=idx, vector=vector, metadata=metadata) for idx, vector, metadata in zip(ids, vectors, payloads)]
+        self._table.upsert(rows=rows)
 
     def search(self, query: str, vectors: list, top_k: int = 5, filters: dict = None) -> list:
         """
