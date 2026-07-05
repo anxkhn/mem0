@@ -94,6 +94,31 @@ def test_update_vector(supabase_instance, mock_collection):
     mock_collection.upsert.assert_called_once_with([("id1", new_vector, new_payload)])
 
 
+def test_update_metadata_only(supabase_instance, mock_collection):
+    # A metadata-only update (vector=None) must recover the existing embedding and
+    # persist the new payload. vecs upsert overwrites both vec and metadata, so the
+    # stored vector has to be re-supplied; it is read from the fetched record's
+    # vector column, not from get()'s metadata payload.
+    mock_collection.fetch.return_value = [("id1", [0.1, 0.2, 0.3], {"name": "vector1"})]
+    new_payload = {"data": "x", "linked_memory_ids": ["m1", "m2"]}
+
+    supabase_instance.update(vector_id="id1", vector=None, payload=new_payload)
+
+    mock_collection.fetch.assert_called_once_with([("id1",)])
+    mock_collection.upsert.assert_called_once_with([("id1", [0.1, 0.2, 0.3], new_payload)])
+
+
+def test_update_metadata_only_missing_raises(supabase_instance, mock_collection):
+    # A metadata-only update for an unknown id must raise instead of silently
+    # dropping the write or clobbering the vector with an empty payload.
+    mock_collection.fetch.return_value = []
+
+    with pytest.raises(ValueError):
+        supabase_instance.update(vector_id="missing", vector=None, payload={"name": "x"})
+
+    mock_collection.upsert.assert_not_called()
+
+
 def test_get_vector(supabase_instance, mock_collection):
     # Create a Mock object to represent the record
     mock_record = Mock()

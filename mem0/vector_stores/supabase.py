@@ -156,13 +156,16 @@ class Supabase(VectorStoreBase):
             payload (Dict, optional): Updated payload
         """
         if vector is None:
-            # If only updating metadata, we need to get the existing vector
-            existing = self.get(vector_id)
-            if existing and existing.payload:
-                vector = existing.payload.get("vector", [])
+            # Metadata-only update: recover the existing embedding so the upsert does
+            # not overwrite it. vecs stores the vector separately from metadata, so it
+            # must be read from the fetched record's vector column, not from get()'s
+            # metadata payload.
+            result = self.collection.fetch([(vector_id,)])
+            if not result:
+                raise ValueError(f"Vector with id {vector_id} not found in collection {self.collection_name}")
+            vector = result[0][1]
 
-        if vector:
-            self.collection.upsert([(vector_id, vector, payload or {})])
+        self.collection.upsert([(vector_id, vector, payload or {})])
 
     def get(self, vector_id: str) -> Optional[OutputData]:
         """
