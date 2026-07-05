@@ -6,6 +6,7 @@ overwriting the real embedding. The fix skips the embedding field entirely
 when vector is None.
 """
 
+import json
 from datetime import datetime
 from unittest.mock import MagicMock, patch
 
@@ -205,6 +206,39 @@ def test_insert_entity_payload_without_hash_and_created_at():
     assert data[0]["memory"] == "OpenAI"
     assert data[0]["hash"] == ""
     assert data[0]["created_at"] == 0
+    assert data[0]["updated_at"] == 0
+
+
+def test_insert_persists_updated_at():
+    """insert() must persist updated_at, matching update() and every other store.
+
+    Regression: insert() built the stored entry with created_at but omitted
+    updated_at, and updated_at is in ``excluded_keys`` so it was also stripped
+    from the metadata JSON. The core add path sets updated_at == created_at for
+    every memory (main.py), yet a freshly added memory ended up with no
+    updated_at anywhere, while an updated one kept it (update() persists it) -
+    an inconsistency across the store's own read paths.
+    """
+    db, mock_index = _make_redis_db()
+
+    payload = {
+        "data": "hello",
+        "hash": "h",
+        "created_at": "2023-11-14T22:14:00+00:00",
+        "updated_at": "2023-11-14T22:14:10+00:00",
+        "user_id": "test_user",
+    }
+
+    db.insert(vectors=[[0.1, 0.2, 0.3]], payloads=[payload], ids=["mem-1"])
+
+    mock_index.load.assert_called_once()
+    data = mock_index.load.call_args[0][0]
+    expected_created_at = int(datetime.fromisoformat(payload["created_at"]).timestamp())
+    expected_updated_at = int(datetime.fromisoformat(payload["updated_at"]).timestamp())
+    assert data[0]["updated_at"] == expected_updated_at
+    assert data[0]["created_at"] == expected_created_at
+    # updated_at is written to its own field, so it must not leak into metadata
+    assert "updated_at" not in json.loads(data[0]["metadata"])
 
 
 def test_update_entity_payload_without_hash_and_timestamps():
