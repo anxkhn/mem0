@@ -150,6 +150,35 @@ class TestWeaviateDB(unittest.TestCase):
 
         self.client_mock.collections.get.return_value.data.delete_by_id.assert_called_once_with("id1")
 
+    def test_update_with_vector_does_not_send_output_model_fields_as_properties(self):
+        # get() returns an OutputData model (id/score/payload). The vector branch
+        # of update() must not forward the model's 'score'/'payload' fields as
+        # object properties; the flat payload is applied by the payload branch.
+        valid_uuid = str(uuid.uuid4())
+
+        mock_get_response = MagicMock()
+        mock_get_response.properties = {"data": "hello", "hash": "abc123"}
+        mock_get_response.uuid = valid_uuid
+        self.client_mock.collections.get.return_value.query.fetch_object_by_id.return_value = mock_get_response
+
+        mock_update = self.client_mock.collections.get.return_value.data.update
+
+        self.weaviate_db.update(
+            vector_id=valid_uuid,
+            vector=[0.1] * 1536,
+            payload={"data": "hello", "hash": "abc123"},
+        )
+
+        for call in mock_update.call_args_list:
+            properties = call.kwargs.get("properties")
+            if properties is not None:
+                self.assertNotIn("score", properties)
+                self.assertNotIn("payload", properties)
+
+        vector_calls = [call for call in mock_update.call_args_list if call.kwargs.get("vector") is not None]
+        self.assertEqual(len(vector_calls), 1)
+        self.assertEqual(vector_calls[0].kwargs.get("properties"), None)
+
     def test_list(self):
         mock_objects = []
 
